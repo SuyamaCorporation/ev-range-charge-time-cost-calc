@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EV 航続距離・充電コスト計算機</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-white min-h-screen">
+<div class="max-w-2xl mx-auto p-4">
+  <h1 class="text-2xl font-bold text-center mb-1 text-green-400">⚡ EV 航続距離・充電コスト計算機</h1>
+  <p class="text-center text-slate-400 text-sm mb-6">電気自動車の充電コストと航続距離を概算します</p>
+
+  <div class="bg-slate-800 rounded-xl p-5 mb-6 space-y-4">
+    <h2 class="text-sm font-bold text-slate-300">車両・充電仕様</h2>
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="text-slate-400 text-xs block mb-1">バッテリー容量 (kWh)</label>
+        <input id="inp-battery" type="number" min="1" max="500" step="0.1" value="60" class="w-full bg-slate-700 rounded px-3 py-2 text-sm text-white" aria-label="バッテリー容量kWh">
+      </div>
+      <div>
+        <label class="text-slate-400 text-xs block mb-1">電費 (km/kWh)</label>
+        <input id="inp-efficiency" type="number" min="1" max="30" step="0.1" value="6.5" class="w-full bg-slate-700 rounded px-3 py-2 text-sm text-white" aria-label="電費km/kWh">
+      </div>
+      <div>
+        <label class="text-slate-400 text-xs block mb-1">普通充電出力 (kW)</label>
+        <input id="inp-slow-kw" type="number" min="1" max="50" step="0.1" value="3.0" class="w-full bg-slate-700 rounded px-3 py-2 text-sm text-white" aria-label="普通充電出力kW">
+      </div>
+      <div>
+        <label class="text-slate-400 text-xs block mb-1">急速充電出力 (kW)</label>
+        <input id="inp-fast-kw" type="number" min="1" max="400" step="1" value="50" class="w-full bg-slate-700 rounded px-3 py-2 text-sm text-white" aria-label="急速充電出力kW">
+      </div>
+      <div>
+        <label class="text-slate-400 text-xs block mb-1">電気料金 (円/kWh)</label>
+        <input id="inp-price" type="number" min="1" max="100" step="0.1" value="27" class="w-full bg-slate-700 rounded px-3 py-2 text-sm text-white" aria-label="電気料金円/kWh">
+      </div>
+      <div>
+        <label class="text-slate-400 text-xs block mb-1">現在充電量 (%)</label>
+        <input id="inp-current-soc" type="number" min="0" max="100" step="1" value="20" class="w-full bg-slate-700 rounded px-3 py-2 text-sm text-white" aria-label="現在充電量パーセント">
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <div>
+        <label class="text-slate-400 text-xs block mb-1">目標充電量 (%)</label>
+        <input id="inp-target-soc" type="number" min="1" max="100" step="1" value="80" class="w-full bg-slate-700 rounded px-3 py-2 text-sm text-white" aria-label="目標充電量パーセント">
+      </div>
+      <div>
+        <label class="text-slate-400 text-xs block mb-1">ガソリン車比較 (L/100km)</label>
+        <input id="inp-gas-l" type="number" min="1" max="30" step="0.1" value="7.0" class="w-full bg-slate-700 rounded px-3 py-2 text-sm text-white" aria-label="ガソリン車燃費L/100km">
+      </div>
+    </div>
+    <div>
+      <label class="text-slate-400 text-xs block mb-1">ガソリン価格 (円/L)</label>
+      <input id="inp-gas-price" type="number" min="50" max="400" step="1" value="170" class="w-full bg-slate-700 rounded px-3 py-2 text-sm text-white" aria-label="ガソリン価格円/L">
+    </div>
+    <button id="btn-calc" class="w-full bg-green-600 hover:bg-green-500 text-white font-bold rounded-lg py-2" aria-label="計算する">⚡ 計算する</button>
+  </div>
+
+  <!-- Results -->
+  <div id="result-area" class="hidden space-y-4">
+    <div class="bg-slate-800 rounded-xl p-5">
+      <h2 class="font-bold text-green-300 mb-4">🔋 航続距離</h2>
+      <div id="range-content" class="space-y-2"></div>
+    </div>
+    <div class="bg-slate-800 rounded-xl p-5">
+      <h2 class="font-bold text-blue-300 mb-4">⏱ 充電時間比較（<span id="charge-from-to"></span>）</h2>
+      <div class="grid grid-cols-2 gap-4">
+        <div class="bg-slate-700 rounded-lg p-4">
+          <h3 class="text-xs text-slate-400 font-bold mb-3">🔌 普通充電</h3>
+          <div id="slow-content" class="space-y-2"></div>
+        </div>
+        <div class="bg-slate-700 rounded-lg p-4">
+          <h3 class="text-xs text-slate-400 font-bold mb-3">⚡ 急速充電</h3>
+          <div id="fast-content" class="space-y-2"></div>
+        </div>
+      </div>
+    </div>
+    <div class="bg-slate-800 rounded-xl p-5">
+      <h2 class="font-bold text-yellow-300 mb-4">💴 コスト比較（100kmあたり）</h2>
+      <div id="cost-content" class="space-y-2"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function() {
+  'use strict';
+
+  function fmt(n, decimals=0) { return Number(n).toFixed(decimals).toLocaleString('ja-JP'); }
+  function row(label, val, cls) {
+    const div = document.createElement('div');
+    div.className = 'flex justify-between items-center py-1 border-b border-slate-600';
+    const s1 = document.createElement('span'); s1.className = 'text-xs text-slate-400'; s1.textContent = label;
+    const s2 = document.createElement('span'); s2.className = 'text-sm ' + (cls || 'text-white'); s2.textContent = val;
+    div.appendChild(s1); div.appendChild(s2); return div;
+  }
+  function fill(containerId, rows) {
+    const c = document.getElementById(containerId); c.innerHTML = '';
+    rows.forEach(r => c.appendChild(row(...r)));
+  }
+
+  document.getElementById('btn-calc').addEventListener('click', () => {
+    const battery = parseFloat(document.getElementById('inp-battery').value) || 60;
+    const eff = parseFloat(document.getElementById('inp-efficiency').value) || 6.5;
+    const slowKw = parseFloat(document.getElementById('inp-slow-kw').value) || 3;
+    const fastKw = parseFloat(document.getElementById('inp-fast-kw').value) || 50;
+    const price = parseFloat(document.getElementById('inp-price').value) || 27;
+    const currentSoc = parseFloat(document.getElementById('inp-current-soc').value) || 20;
+    const targetSoc = parseFloat(document.getElementById('inp-target-soc').value) || 80;
+    const gasL = parseFloat(document.getElementById('inp-gas-l').value) || 7;
+    const gasPrice = parseFloat(document.getElementById('inp-gas-price').value) || 170;
+
+    const chargeDelta = Math.max(0, (targetSoc - currentSoc) / 100);
+    const chargeKwh = battery * chargeDelta;
+    const fullRange = battery * eff;
+    const currentRange = battery * (currentSoc / 100) * eff;
+    const targetRange = battery * (targetSoc / 100) * eff;
+
+    // Time calculations
+    const slowH = chargeKwh / slowKw;
+    const fastH = chargeKwh / fastKw;
+    const slowMin = slowH * 60;
+    const fastMin = fastH * 60;
+
+    // Cost
+    const chargeCost = chargeKwh * price;
+    const costPer100km = 100 / eff * price;
+    const gasCostPer100km = gasL * gasPrice;
+    const savings = gasCostPer100km - costPer100km;
+
+    document.getElementById('charge-from-to').textContent = currentSoc + '% → ' + targetSoc + '%';
+
+    fill('range-content', [
+      ['満充電航続距離', fmt(fullRange, 0) + ' km', 'text-green-300 font-bold text-lg'],
+      ['現在の残航続距離', fmt(currentRange, 0) + ' km', ''],
+      ['充電後の航続距離', fmt(targetRange, 0) + ' km', 'text-blue-300'],
+      ['充電エネルギー量', fmt(chargeKwh, 1) + ' kWh', 'text-slate-300'],
+    ]);
+
+    const formatTime = (min) => {
+      const h = Math.floor(min / 60);
+      const m = Math.round(min % 60);
+      if (h === 0) return m + '分';
+      return h + '時間' + (m > 0 ? m + '分' : '');
+    };
+
+    fill('slow-content', [
+      ['出力', fmt(slowKw, 1) + ' kW', ''],
+      ['充電時間', formatTime(slowMin), 'text-blue-300 font-bold'],
+      ['充電コスト', fmt(chargeCost, 0) + '円', ''],
+    ]);
+    fill('fast-content', [
+      ['出力', fmt(fastKw, 0) + ' kW', ''],
+      ['充電時間', formatTime(fastMin), 'text-green-300 font-bold'],
+      ['充電コスト', fmt(chargeCost, 0) + '円', ''],
+    ]);
+
+    fill('cost-content', [
+      ['EV 充電コスト', fmt(costPer100km, 1) + '円 / 100km', 'text-green-300 font-bold text-lg'],
+      ['ガソリン車コスト', fmt(gasCostPer100km, 1) + '円 / 100km', 'text-orange-300'],
+      ['EV節約額', fmt(savings, 1) + '円 / 100km', savings > 0 ? 'text-green-400 font-bold' : 'text-red-400'],
+      ['1万km走行時の節約', fmt(savings * 100, 0) + '円', savings > 0 ? 'text-green-300' : 'text-red-400'],
+    ]);
+
+    document.getElementById('result-area').classList.remove('hidden');
+  });
+
+  document.getElementById('btn-calc').click();
+})();
+</script>
+</body>
+</html>
